@@ -19,7 +19,7 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 from kiwipiepy import Kiwi
-from matplotlib import font_manager
+from matplotlib import font_manager, colors as mpl_colors
 from openai import OpenAI
 from wordcloud import WordCloud
 
@@ -330,8 +330,13 @@ def keyword_counts(articles: list[dict], stop_words: set[str]) -> Counter:
     return counts
 
 
+def _strength(value: float, low: float, high: float) -> float:
+    """값을 0~1로 정규화합니다. 모든 값이 같을 때는 중간 진하기를 사용합니다."""
+    return (value - low) / (high - low) if high > low else 0.5
+
+
 def make_wordcloud(articles: list[dict], stop_words: set[str]):
-    """Moneygraphy-Pixel 글꼴과 단색으로 워드클라우드를 그립니다."""
+    """큰 단어일수록 진한 초록색이 되도록 워드클라우드를 그립니다."""
     counts = keyword_counts(articles, stop_words)
     if not counts:
         return None
@@ -341,12 +346,20 @@ def make_wordcloud(articles: list[dict], stop_words: set[str]):
     cloud = WordCloud(
         font_path=str(WORDCLOUD_FONT),
         background_color="white",
-        color_func=lambda *args, **kwargs: "#245CE8",
         width=1200,
         height=700,
         max_words=120,
         collocations=False,
     ).generate_from_frequencies(counts)
+    font_sizes = [size for _entry, size, _pos, _orientation, _color in cloud.layout_]
+    min_size, max_size = min(font_sizes), max(font_sizes)
+    greens = plt.get_cmap("Greens")
+
+    def word_color(word, font_size, position, orientation, random_state=None, **kwargs):
+        shade = 0.35 + 0.55 * _strength(font_size, min_size, max_size)
+        return mpl_colors.to_hex(greens(shade))
+
+    cloud.recolor(color_func=word_color)
     fig, ax = plt.subplots(figsize=(12, 7))
     ax.imshow(cloud)
     ax.axis("off")
@@ -378,21 +391,37 @@ def make_network(articles: list[dict], stop_words: set[str]):
 
     fig, ax = plt.subplots(figsize=(8, 5))
     positions = nx.spring_layout(graph, seed=12, weight="weight", k=0.8)
-    sizes = [min(2500, 300 + 60 * graph.nodes[w]["frequency"]) for w in graph.nodes]
-    widths = [0.7 + graph.edges[e]["weight"] * 0.4 for e in graph.edges]
+    # 키워드 빈도 → 노드 크기/진하기, 공동 등장 횟수 → 연결선 두께/진하기
+    frequencies = [graph.nodes[word]["frequency"] for word in graph.nodes]
+    weights = [graph.edges[edge]["weight"] for edge in graph.edges]
+    min_freq, max_freq = min(frequencies), max(frequencies)
+    min_weight, max_weight = min(weights), max(weights)
+    blues = plt.get_cmap("Blues")
+    node_levels = [
+        _strength(value, min_freq, max_freq) for value in frequencies
+    ]
+    edge_levels = [
+        _strength(value, min_weight, max_weight) for value in weights
+    ]
+    sizes = [350 + 2100 * level for level in node_levels]
+    widths = [0.8 + 4.0 * level for level in edge_levels]
+    node_colors = [mpl_colors.to_hex(blues(0.27 + 0.66 * level)) for level in node_levels]
+    edge_colors = [mpl_colors.to_hex(blues(0.24 + 0.73 * level)) for level in edge_levels]
 
     nx.draw_networkx_nodes(
         graph, positions, node_size=sizes,
-        node_color="#DCE9FF", edgecolors="#477AE0", ax=ax,
+        node_color=node_colors, edgecolors="#7A9DC7", linewidths=0.8, ax=ax,
     )
     nx.draw_networkx_edges(
         graph, positions, width=widths,
-        edge_color="#8CA8DB", alpha=0.75, ax=ax,
+        edge_color=edge_colors, alpha=0.95, ax=ax,
     )
-    nx.draw_networkx_labels(
-        graph, positions, font_size=10, font_color="#14233F",
-        font_family=font_family, ax=ax,
-    )
+    for word, level in zip(graph.nodes, node_levels):
+        nx.draw_networkx_labels(
+            graph, positions, labels={word: word}, font_size=10,
+            font_color="white" if level > 0.57 else "#14233F",
+            font_family=font_family, ax=ax,
+        )
     ax.axis("off")
     fig.tight_layout()
     return fig
