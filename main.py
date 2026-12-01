@@ -16,7 +16,7 @@ from news_analysis import (
 
 
 st.set_page_config(
-    page_title="News Insight | 뉴스 트렌드 대시보드",
+    page_title="AI 뉴스 대시보드",
     page_icon="📰",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -48,7 +48,7 @@ def render_dashboard():
     st.markdown("""
     <div class="hero">
       <div class="eyebrow">NEWS INSIGHT · AI ANALYTICS</div>
-      <h1>뉴스 트렌드 대시보드</h1>
+      <h1>AI 뉴스 대시보드</h1>
       <p>뉴스 검색 · AI 감성 및 요약 · 키워드 관계 · 언론사와 지역별 분석</p>
     </div>
     """, unsafe_allow_html=True)
