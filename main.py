@@ -73,6 +73,35 @@ def apply_style() -> None:
             color: #DFE9F7;
             font-size: 1rem;
         }}
+        /* 카드, 폼, 데이터 컨테이너의 장식용 테두리 제거 */
+        .stApp [data-testid="stVerticalBlockBorderWrapper"],
+        .stApp [data-testid="stForm"],
+        .stApp [data-testid="stMetric"] {{
+            border: none !important;
+            box-shadow: none !important;
+        }}
+        .metric-card {{
+            min-height: 118px;
+            padding: 22px 25px;
+            border: none;
+            border-radius: 14px;
+            background-color: #EFF3F8;
+        }}
+        .metric-card .metric-label {{
+            display: block;
+            margin-bottom: 11px;
+            font-size: 0.92rem;
+            font-weight: 600;
+        }}
+        .metric-card .metric-value {{
+            display: block;
+            font-size: 1.95rem;
+            line-height: 1.2;
+            font-weight: 700;
+        }}
+        .metric-total {{ color: #203657; background-color: #EFF3F8; }}
+        .metric-positive {{ color: #176B41; background-color: #E3F5EA; }}
+        .metric-negative {{ color: #FFFFFF; background-color: #CF434D; }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -109,7 +138,7 @@ def render_dashboard() -> None:
 
     # 1. 뉴스 검색 및 분석 설정
     st.subheader("뉴스 검색 및 분석 설정")
-    with st.container(border=True):
+    with st.container(border=False):
         with st.form("news_search"):
             col1, col2, col3 = st.columns([3, 1.6, 1.3])
             with col1:
@@ -158,7 +187,7 @@ def render_dashboard() -> None:
     # 2. 키워드·AI 감성 필터와 지표
     st.subheader("필터 및 지표")
     all_keywords = keyword_counts(articles, stop_words)
-    with st.container(border=True):
+    with st.container(border=False):
         filter_col1, filter_col2 = st.columns(2)
         with filter_col1:
             keyword_filter = st.selectbox("키워드", ["전체"] + list(all_keywords))
@@ -188,9 +217,18 @@ def render_dashboard() -> None:
     )
 
     metric1, metric2, metric3 = st.columns(3)
-    metric1.metric("수집 기사 수", f"{len(filtered):,}건", border=True)
-    metric2.metric("긍정 기사 비율", positive_ratio, border=True)
-    metric3.metric("부정 기사 비율", negative_ratio, border=True)
+    for column, card_class, label, value in [
+        (metric1, "metric-total", "수집 기사 수", f"{len(filtered):,}건"),
+        (metric2, "metric-positive", "긍정 기사 비율", positive_ratio),
+        (metric3, "metric-negative", "부정 기사 비율", negative_ratio),
+    ]:
+        with column:
+            st.markdown(
+                f'<div class="metric-card {card_class}">'
+                f'<span class="metric-label">{label}</span>'
+                f'<strong class="metric-value">{value}</strong></div>',
+                unsafe_allow_html=True,
+            )
     st.caption("지표는 필터가 적용된 기사 기준이며, 감성 비율은 AI 감성 분류가 완료된 기사를 분모로 계산합니다.")
 
     if not filtered:
@@ -201,11 +239,22 @@ def render_dashboard() -> None:
     st.divider()
     st.subheader("기사량 추이")
     timeline = timeline_data(filtered, payload["period"])
-    with st.container(border=True):
+    # 전체 구간은 그대로 그리되 X축 눈금은 처음·마지막을 포함해 최대 10개만 표시
+    time_labels = timeline["구간"].tolist()
+    tick_count = min(len(time_labels), 10)
+    tick_indices = sorted({
+        round(i * (len(time_labels) - 1) / (tick_count - 1))
+        for i in range(tick_count)
+    }) if tick_count > 1 else [0]
+    tick_labels = [time_labels[i] for i in tick_indices]
+    with st.container(border=False):
         trend = alt.Chart(timeline).mark_line(
             point=True, strokeWidth=3, color="#245CE8",
         ).encode(
-            x=alt.X("구간:N", title="시간", sort=timeline["구간"].tolist()),
+            x=alt.X(
+                "구간:N", title="시간", sort=time_labels,
+                axis=alt.Axis(values=tick_labels, labelAngle=-35),
+            ),
             y=alt.Y("기사 수:Q", title="기사 수"),
             tooltip=["구간:N", "기사 수:Q"],
         ).properties(height=290)
@@ -218,7 +267,7 @@ def render_dashboard() -> None:
 
     col_cloud, col_top = st.columns([1.2, 1])
     with col_cloud:
-        with st.container(border=True):
+        with st.container(border=False):
             st.markdown("**워드클라우드**")
             try:
                 fig = make_wordcloud(filtered, stop_words)
@@ -231,17 +280,22 @@ def render_dashboard() -> None:
                 st.warning(f"워드클라우드 생성 실패: {exc}")
 
     with col_top:
-        with st.container(border=True):
+        with st.container(border=False):
             st.markdown("**상위 키워드 TOP 15**")
             if counts:
                 top_data = pd.DataFrame(
                     counts.most_common(15), columns=["키워드", "등장 횟수"],
                 )
                 top_chart = alt.Chart(top_data).mark_bar(
-                    color="#527FEA", cornerRadiusEnd=4,
+                    cornerRadiusEnd=4,
                 ).encode(
                     x=alt.X("등장 횟수:Q", title="등장 횟수"),
                     y=alt.Y("키워드:N", sort="-x", title=None),
+                    color=alt.Color(
+                        "등장 횟수:Q",
+                        scale=alt.Scale(range=["#D4E0F2", "#132B65"]),
+                        legend=None,
+                    ),
                     tooltip=["키워드:N", "등장 횟수:Q"],
                 ).properties(height=360)
                 st.altair_chart(chart_style(top_chart), width="stretch")
@@ -250,7 +304,7 @@ def render_dashboard() -> None:
 
     col_network, col_sentiment = st.columns(2)
     with col_network:
-        with st.container(border=True):
+        with st.container(border=False):
             st.markdown("**키워드 공동 등장 네트워크**")
             st.caption("같은 기사 제목·요약문에 등장한 단어의 연결 관계입니다.")
             try:
@@ -264,37 +318,60 @@ def render_dashboard() -> None:
                 st.warning(f"공동 등장 네트워크 생성 실패: {exc}")
 
     with col_sentiment:
-        with st.container(border=True):
+        with st.container(border=False):
             st.markdown("**긍정·부정 키워드 TOP 5**")
-            st.caption("각 감성으로 분류된 기사에 자주 등장한 단어입니다(단어 자체의 감성 아님).")
+            st.caption("각 감성으로 분류된 기사에서 자주 등장한 단어입니다(단어 자체의 감성 아님).")
             pos_col, neg_col = st.columns(2)
-            for box, sentiment, heading in [
-                (pos_col, "긍정", "긍정 키워드 5개"),
-                (neg_col, "부정", "부정 키워드 5개"),
+            for box, sentiment, heading, palette in [
+                (pos_col, "긍정", "긍정 키워드 5개", ["#C8EBD1", "#126C3B"]),
+                (neg_col, "부정", "부정 키워드 5개", ["#F8C9CB", "#A51F30"]),
             ]:
                 with box:
                     st.markdown(f"**{heading}**")
                     subset = [a for a in filtered if a["sentiment"] == sentiment]
                     top_five = keyword_counts(subset, stop_words).most_common(5)
-                    if top_five:
-                        st.dataframe(
-                            pd.DataFrame(top_five, columns=["키워드", "빈도"]),
-                            hide_index=True, width="stretch",
-                        )
-                    else:
+                    if not top_five:
                         st.info("해당 감성의 키워드가 없습니다.")
+                        continue
+                    donut_data = pd.DataFrame(top_five, columns=["키워드", "빈도"])
+                    base = alt.Chart(donut_data).encode(
+                        theta=alt.Theta("빈도:Q", stack=True),
+                        detail=alt.Detail("키워드:N"),
+                        order=alt.Order("빈도:Q", sort="descending"),
+                    )
+                    donut = base.mark_arc(innerRadius=55, outerRadius=95).encode(
+                        color=alt.Color(
+                            "빈도:Q",
+                            scale=alt.Scale(range=palette),
+                            legend=None,
+                        ),
+                        tooltip=["키워드:N", "빈도:Q"],
+                    )
+                    labels = base.mark_text(
+                        radius=111, font="NanumSquareNeo", fontSize=11,
+                        color="#26364B",
+                    ).encode(text="키워드:N")
+                    st.altair_chart(
+                        (donut + labels).properties(height=280),
+                        width="stretch",
+                    )
 
     # 5. 주제 카테고리별 기사 분포
     st.divider()
     st.subheader("주제 카테고리별 기사 분포")
     topic_counts = pd.Series([a["topic"] for a in filtered]).value_counts()
     topic_data = topic_counts.rename_axis("주제").reset_index(name="기사 수")
-    with st.container(border=True):
+    leading_topic = topic_data.iloc[0]["주제"]  # 동률일 때 첫 카테고리만 강조
+    with st.container(border=False):
         topic_chart = alt.Chart(topic_data).mark_bar(
-            color="#6392EC", cornerRadiusEnd=4,
+            cornerRadiusEnd=4,
         ).encode(
             x=alt.X("기사 수:Q", title="기사 수"),
             y=alt.Y("주제:N", sort="-x", title=None),
+            color=alt.condition(
+                alt.datum["주제"] == leading_topic,
+                alt.value("#245CE8"), alt.value("#D7E7FA"),
+            ),
             tooltip=["주제:N", "기사 수:Q"],
         ).properties(height=270)
         st.altair_chart(chart_style(topic_chart), width="stretch")
